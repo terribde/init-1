@@ -17,6 +17,7 @@ try {
     Invoke-SimCommand "$out/lane.exe"
     Invoke-SimCommand g++ @cpp src/mpu6500.cpp src/turn_control.cpp src/wall_control.cpp test/race_sim.cpp "$out/lane.o" -o "$out/race.exe"
     foreach ($case in 'full','inverted','wrap','init_failure','front_loss','side_loss','steer',
+        'wall_levels','wall_opening','wall_conflict','wall_approach',
         'false_near','clearance','short_echo','long_corridor','ping_abort','recover','retry_failure','retry_abort',
         'stale','reverse','slow_turn','stalled','coast','search_timeout','park_abort','calibration_motion',
         'calibration_abort','brake_gap','recover_at_target','overshoot','right_overshoot',

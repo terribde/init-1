@@ -12,7 +12,7 @@ struct Range {
 
 class WallControl {
  public:
-  enum class Phase : uint8_t { Acquire, Cruise, Approach, Brake, Align, Clear };
+  enum class Phase : uint8_t { Acquire, Cruise, SlowCorrect, Approach, Brake, Align, Clear };
   void reset(bool firstCorridor = false);
   void poll(bool parking = false, bool entering = false);
   Phase phase = Phase::Acquire;
@@ -26,6 +26,7 @@ class WallControl {
   uint32_t started = 0, pingAt = 0, sideAt = 0, brakeAt = 0;
   uint8_t slot = 0, nearSamples = 0;
   bool alignFirst = false, tooClose = false;
+  bool slowCorrection = false;
   uint8_t scanStep = 0;
   float firstYaw = 0;
   void scanFrontBoard();

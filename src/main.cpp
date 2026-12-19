@@ -154,6 +154,7 @@ const __FlashStringHelper *stageName() {
       switch (wall.phase) {
         case WallControl::Phase::Acquire: return F("ACQUIRE");
         case WallControl::Phase::Cruise: return F("WALL");
+        case WallControl::Phase::SlowCorrect: return F("WALL_SLOW");
         case WallControl::Phase::Approach: return F("NEAR");
         case WallControl::Phase::Align: return F("ALIGN");
         default: return F("BRAKE");

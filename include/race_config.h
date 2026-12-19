@@ -4,9 +4,12 @@
 // 比赛调参入口。距离用 mm、时间用 ms、角度用度，探头位置和惯性参数请实测。
 // 1. 通道速度与直行纠偏。左右轮 = 基础 PWM ± 限幅后的修正值。
 #define RACE_CRAWL_PWM             65     // 刚出线、短时失去侧墙
-#define RACE_CRUISE_PWM            200   // 通道基础速度
+#define RACE_CRUISE_PWM            200    // 一级：正常通道速度
+#define RACE_WALL_SLOW_PWM         100    // 二级：大偏差时的基础速度
+#define RACE_WALL_SLOW_ENTER_MM    40     // 参考墙到车身中心的距离偏离目标达到此值时减速
+#define RACE_WALL_SLOW_EXIT_MM     30     // 偏差回到此值以内才恢复一级
 #define RACE_APPROACH_PWM          75     // 接近木板速度
-#define RACE_WALL_KP               2.20f  // 每毫米误差对应的 PWM 修正
+#define RACE_WALL_KP               2.20f  // 通道内仅对超出死区的偏差计算 PWM 修正
 #define RACE_WALL_DEADBAND_MM      20     // 死区
 #define RACE_WALL_MAX_TRIM         70     // 单轮最大修正
 #define RACE_SLOW_MM               500    // 开始降速的正前距离
@@ -59,6 +62,10 @@ constexpr uint16_t whiteSlowMs = 100, whiteExitMs = 200, logMs = 100;
 constexpr uint16_t calibrationMs = 2000, calibrationTimeoutMs = 6000, initRetryMs = 50;
 constexpr int brakeMm = RACE_HALF_LANE_MM - RACE_FRONT_OFFSET_MM + RACE_COAST_MM;
 static_assert(turns == 8, "Check route before racing");
+static_assert(RACE_WALL_DEADBAND_MM <= RACE_WALL_SLOW_EXIT_MM &&
+              RACE_WALL_SLOW_EXIT_MM < RACE_WALL_SLOW_ENTER_MM, "Check wall correction thresholds");
+static_assert(RACE_APPROACH_PWM <= RACE_WALL_SLOW_PWM && RACE_WALL_SLOW_PWM < RACE_CRUISE_PWM &&
+              RACE_CRUISE_PWM <= 255 && RACE_APPROACH_PWM > 0, "Check corridor speeds");
 static_assert(brakeMm > 0 && brakeMm < RACE_FRONT_ONLY_MM && RACE_FRONT_ONLY_MM < RACE_SLOW_MM,
               "Check front thresholds");
 static_assert(RACE_SWEEP_RADIUS_MM + RACE_CLEARANCE_MM < RACE_HALF_LANE_MM, "Insufficient turning space");

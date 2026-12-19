@@ -221,6 +221,20 @@ void checkEntry(const std::string &name) {
   assert(gyro.targetAngle == -90);
 }
 
+// 用横向毫米设置模拟的 45° 斜距，每组走完一次前、左、前、右轮询。
+void wallPair(int leftMm, int rightMm) {
+  leftCm = leftMm ? (leftMm - RACE_LEFT_OFFSET_MM) / 7.071068f : 0;
+  rightCm = rightMm ? (rightMm - RACE_RIGHT_OFFSET_MM) / 7.071068f : 0;
+  for (int i = 0; i < 4; ++i) tick(RACE_PING_MS);
+}
+
+void checkWallSpeed(WallControl::Phase expected, int base, int direction) {
+  assert(stage == Stage::Corridor && wall.phase == expected);
+  assert(motorL + motorR == 2 * base);
+  assert(motorL >= 0 && motorR >= 0);
+  assert((motorL > motorR) - (motorL < motorR) == direction);
+}
+
 void scenario(const std::string &name) {
   if (name == "inverted") sign = 1;
   if (name == "wrap") clockMs = UINT32_MAX - 3500;
@@ -245,6 +259,74 @@ void scenario(const std::string &name) {
   }
   boot();
   exitLine();
+  using Phase = WallControl::Phase;
+  if (name == "wall_levels") {
+    const int target = RACE_HALF_LANE_MM;
+    const int enter = RACE_WALL_SLOW_ENTER_MM;
+    const int leave = RACE_WALL_SLOW_EXIT_MM;
+    wallPair(target, 0);
+    checkWallSpeed(Phase::Cruise, RACE_CRUISE_PWM, 0);
+    wallPair(target - RACE_WALL_DEADBAND_MM, 0);
+    checkWallSpeed(Phase::Cruise, RACE_CRUISE_PWM, 0);
+    wallPair(target - enter + 1, 0);
+    checkWallSpeed(Phase::Cruise, RACE_CRUISE_PWM, 1);
+    wallPair(target - enter, 0);
+    checkWallSpeed(Phase::SlowCorrect, RACE_WALL_SLOW_PWM, 1);
+    wallPair(target - leave - 1, 0);
+    checkWallSpeed(Phase::SlowCorrect, RACE_WALL_SLOW_PWM, 1);
+    wallPair(target - leave, 0);
+    checkWallSpeed(Phase::Cruise, RACE_CRUISE_PWM, 1);
+    wallPair(0, target - enter);
+    checkWallSpeed(Phase::SlowCorrect, RACE_WALL_SLOW_PWM, -1);
+    wallPair(0, target + enter);
+    checkWallSpeed(Phase::SlowCorrect, RACE_WALL_SLOW_PWM, 1);
+    return;
+  }
+  if (name == "wall_opening") {
+    // 左右相差 180 mm，近侧仍在中心线上。远侧不得把车拉向开口。
+    wallPair(300, 480);
+    assert(wall.left.valid && wall.right.valid);
+    checkWallSpeed(Phase::Cruise, RACE_CRUISE_PWM, 0);
+    wallPair(270, 480);
+    checkWallSpeed(Phase::Cruise, RACE_CRUISE_PWM, 1);
+    const int before = motorL;
+    wallPair(270, 0);
+    assert(wall.left.valid && !wall.right.valid && motorL == before);
+    wallPair(0, 250);
+    checkWallSpeed(Phase::SlowCorrect, RACE_WALL_SLOW_PWM, -1);
+    wallPair(480, 300);
+    checkWallSpeed(Phase::Cruise, RACE_CRUISE_PWM, 0);
+    wallPair(0, 0);
+    checkWallSpeed(Phase::Acquire, RACE_CRAWL_PWM, 0);
+    return;
+  }
+  if (name == "wall_conflict") {
+    wallPair(405, 410);
+    assert(wall.left.valid && wall.right.valid);
+    checkWallSpeed(Phase::SlowCorrect, RACE_WALL_SLOW_PWM, 0);
+    wallPair(245, 250);
+    assert(wall.left.valid && wall.right.valid);
+    checkWallSpeed(Phase::SlowCorrect, RACE_WALL_SLOW_PWM, 0);
+    wallPair(300, 300);
+    checkWallSpeed(Phase::Cruise, RACE_CRUISE_PWM, 0);
+    return;
+  }
+  if (name == "wall_approach") {
+    wallPair(200, 0);
+    checkWallSpeed(Phase::SlowCorrect, RACE_WALL_SLOW_PWM, 1);
+    frontCm = 44;
+    tick(RACE_PING_MS);
+    checkWallSpeed(Phase::Approach, RACE_APPROACH_PWM, 1);
+    frontCm = 33;
+    tick(RACE_PING_MS);
+    tick(RACE_PING_MS);
+    checkWallSpeed(Phase::Approach, RACE_APPROACH_PWM, 0);
+    frontCm = 21;
+    tick(RACE_PING_MS);
+    assert(wall.phase == Phase::Brake);
+    stopped();
+    return;
+  }
   if (name == "full" || name == "wrap" || name == "inverted" ||
       name == "search_timeout" || name == "park_abort") {
     runRoute();
@@ -292,8 +374,9 @@ void scenario(const std::string &name) {
     frontCm = 0;
     tick();
     assert(motorL == RACE_CRAWL_PWM && stage == Stage::Corridor);
-    for (int i = 0; i < 10; ++i) tick(60);
+    for (uint32_t t = 0; t < RACE_FRONT_LOST_MS; t += RACE_PING_MS) tick(RACE_PING_MS);
     locked();
+    assert(Serial.lastMessage == "front lost");
     return;
   }
   if (name == "brake_gap") {

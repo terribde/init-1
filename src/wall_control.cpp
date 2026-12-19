@@ -106,16 +106,32 @@ void WallControl::scanFrontBoard() {
 }
 
 int WallControl::correction(uint32_t now, bool parking, bool &hasSide) {
+  // 各探头单独检查回波、量程、同侧突增和时效。另一侧开口不影响本侧有效性。
   const bool l = left.fresh(now, RACE_SIDE_FRESH_MS);
   const bool r = right.fresh(now, RACE_SIDE_FRESH_MS);
   hasSide = l || r;
   if (!hasSide) return 0;
-  const int L = lateral(left.mm, RACE_LEFT_OFFSET_MM);
-  const int R = lateral(right.mm, RACE_RIGHT_OFFSET_MM);
-  // 第八弯后，左手侧是连续纵板，右手侧是开口。
-  const int error = l && r && !parking ? R - L : l ? RACE_HALF_LANE_MM - L : R - RACE_HALF_LANE_MM;
-  if (abs(error) <= RACE_WALL_DEADBAND_MM) return 0;
-  const int trim = int(roundf(RACE_WALL_KP * error));
+  const int L = l ? lateral(left.mm, RACE_LEFT_OFFSET_MM) : 0;
+  const int R = r ? lateral(right.mm, RACE_RIGHT_OFFSET_MM) : 0;
+  // 双侧都有回波时优先靠近车身的墙，避免远处开口拉偏车头。停车仍优先沿左墙。
+  const bool useLeft = l && (parking || !r || L <= R);
+  const int error = useLeft ? RACE_HALF_LANE_MM - L : R - RACE_HALF_LANE_MM;
+  const int offset = abs(error);
+  if (!parking) {
+    // 两侧都明显过远或都明显过近时，两边给出的转向相反。保留读数，减速直走复测。
+    const int low = RACE_HALF_LANE_MM - RACE_WALL_DEADBAND_MM;
+    const int high = RACE_HALF_LANE_MM + RACE_WALL_DEADBAND_MM;
+    if (l && r && ((L < low && R < low) || (L > high && R > high))) {
+      slowCorrection = true;
+      return 0;
+    }
+    if (offset >= RACE_WALL_SLOW_ENTER_MM) slowCorrection = true;
+    else if (offset <= RACE_WALL_SLOW_EXIT_MM) slowCorrection = false;
+  }
+  if (offset <= RACE_WALL_DEADBAND_MM) return 0;
+  // 从死区边缘开始平滑增加差速，避免刚越界就突然大幅转向。
+  const int effective = parking ? offset : offset - RACE_WALL_DEADBAND_MM;
+  const int trim = int(roundf(RACE_WALL_KP * effective)) * (error > 0 ? 1 : -1);
   return constrain(trim, -RACE_WALL_MAX_TRIM, RACE_WALL_MAX_TRIM);
 }
 
@@ -191,9 +207,23 @@ void WallControl::poll(bool parking, bool entering) {
     fault = F("sides lost");
     return;
   }
-  phase = front.mm <= RACE_SLOW_MM ? Phase::Approach : Phase::Cruise;
-  int base = phase == Phase::Approach ? RACE_APPROACH_PWM : RACE_CRUISE_PWM;
-  if (!hasSide && !nearBoard) base = RACE_CRAWL_PWM;
-  leftPwm = base + trim;
-  rightPwm = base - trim;
+  int base;
+  if (!hasSide && !nearBoard) {
+    phase = Phase::Acquire;
+    base = RACE_CRAWL_PWM;
+  } else if (front.mm <= RACE_SLOW_MM) {
+    phase = Phase::Approach;
+    base = RACE_APPROACH_PWM;
+  } else if (slowCorrection) {
+    phase = Phase::SlowCorrect;
+    base = RACE_WALL_SLOW_PWM;
+  } else {
+    phase = Phase::Cruise;
+    base = RACE_CRUISE_PWM;
+  }
+  // 两轮保持前进或停止，并在 PWM 上限内保持对称差速。
+  const int margin = base < 255 - base ? base : 255 - base;
+  const int limited = constrain(trim, -margin, margin);
+  leftPwm = base + limited;
+  rightPwm = base - limited;
 }
